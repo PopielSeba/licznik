@@ -1,0 +1,45 @@
+name: build-speedo
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cross-build (Ubuntu 18.04 + 32-bit toolchain)
+        run: |
+          set -e
+          docker run --rm -v "$PWD":/work -w /work ubuntu:18.04 bash -c '
+            set -e
+            dpkg --add-architecture i386
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y \
+              wget tar gzip file ca-certificates \
+              libc6:i386 lib32z1 lib32stdc++6
+            bash build.sh /work/_build
+          '
+
+      - name: Upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: speedo
+          path: _build/out/*
+          if-no-files-found: warn
+
+      - name: Publish Release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: speedo-latest
+          name: TomTom Speedo (auto build)
+          files: _build/out/*
+          fail_on_unmatched_files: true
