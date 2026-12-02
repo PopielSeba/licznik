@@ -14,18 +14,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Cross-build (Ubuntu 18.04 + 32-bit toolchain)
+      - name: Instalacja bibliotek 32-bit (toolchain TomToma jest x86 32-bit)
         run: |
           set -e
-          docker run --rm -v "$PWD":/work -w /work ubuntu:18.04 bash -c '
-            set -e
-            dpkg --add-architecture i386
-            apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y \
-              wget tar gzip file ca-certificates \
-              libc6:i386 lib32z1 lib32stdc++6
-            bash build.sh /work/_build
-          '
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            wget tar gzip file ca-certificates \
+            libc6:i386 lib32z1 lib32stdc++6
+
+      - name: Cross-build
+        run: bash build.sh "$PWD/_build"
 
       - name: Upload artifact
         if: always()
