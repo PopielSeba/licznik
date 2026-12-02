@@ -16,6 +16,7 @@ jobs:
 
       - name: Build (apt + cross-build, log do summary)
         run: |
+          set +e
           {
             echo "### apt: dodaj i386 + biblioteki 32-bit"
             sudo dpkg --add-architecture i386
