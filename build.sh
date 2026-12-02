@@ -48,8 +48,7 @@ echo "== kompilacja =="
   -I"$SDK/include" -I"$SDK/include/SDL" \
   "$HERE/speedo.c" \
   $LIBS -lm \
-  -Wl,--allow-shlib-undefined -Wl,--unresolved-symbols=ignore-in-shared-libs \
-  -Wl,-rpath-link,"$SDK/lib" \
+  -Wl,--allow-shlib-undefined -Wl,-rpath-link,"$SDK/lib" \
   -o "$WORK/out/speedo"
 
 "$STRIP" "$WORK/out/speedo" 2>/dev/null || true
