@@ -44,7 +44,7 @@ done
 echo "== linkowane biblioteki:$LIBS =="
 
 echo "== kompilacja =="
-"$CC" -O2 -march=armv5te -mtune=arm9tdmi -fno-omit-frame-pointer -D_GNU_SOURCE \
+"$CC" -std=gnu99 -O2 -march=armv5te -mtune=arm9tdmi -fno-omit-frame-pointer -D_GNU_SOURCE \
   -I"$SDK/include" -I"$SDK/include/SDL" \
   "$HERE/speedo.c" \
   $LIBS -lm \
