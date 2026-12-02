@@ -33,7 +33,13 @@ Program działa jako klient nano-X (jak Navit), na pełnym ekranie.
 
 ## Sterowanie
 - **Reset TRIP** – dotknij lewego-dolnego rogu ekranu.
+- **Wyjście** (powrót do menu) – dotknij prawego-górnego rogu ekranu.
 - Prędkość pojawia się po złapaniu fiksu GPS (na zewnątrz / w aucie).
+
+## Autostart
+Licznik można uruchamiać automatycznie po starcie urządzenia – `opentom/start.sh`
+odpala `speedo.sh` przed wejściem w menu. Wyłącznik awaryjny: utworzenie pliku
+`opentom/no_speedo` pomija autostart i od razu pokazuje menu.
 
 ## Struktura
 ```

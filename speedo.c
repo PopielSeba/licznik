@@ -324,6 +324,10 @@ int main(int argc, char **argv){
                 if(ev.button.y > SCR_H/2 && ev.button.x < SCR_W/2){
                     g_trip = 0.0; save_d(TRIP_FILE, g_trip);
                 }
+                /* dotkniecie prawego-gornego rogu = wyjscie (powrot do menu) */
+                else if(ev.button.y < SCR_H/4 && ev.button.x > SCR_W*3/4){
+                    running = 0;
+                }
             } else if(ev.type == SDL_KEYDOWN){
                 if(ev.key.keysym.sym==SDLK_ESCAPE || ev.key.keysym.sym==SDLK_q) running=0;
             }
