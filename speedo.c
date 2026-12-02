@@ -45,6 +45,12 @@
 #define SAVE_EVERY_MS 5000      /* jak czesto zapisywac liczniki */
 #define FRAME_MS     120        /* ~8 FPS */
 
+#define LAUNCH_KMH   3.0        /* prog startu pomiaru przyspieszenia */
+#define STOP_KMH     2.0        /* ponizej = pojazd stoi (gotowy do nowego biegu) */
+/* cele pomiaru przyspieszenia: 0-30, dalej co 20 km/h az do 200 */
+static const int ACC_TGT[] = {30,50,70,90,110,130,150,170,190,200};
+#define ACC_N ((int)(sizeof(ACC_TGT)/sizeof(ACC_TGT[0])))
+
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
@@ -59,6 +65,12 @@ static double g_speed = 0.0;        /* biezaca predkosc km/h */
 static int    g_fix   = 0;          /* 1 = jest fix GPS */
 static double g_trip  = 0.0;        /* km */
 static double g_total = 0.0;        /* km */
+
+static int    g_sport = 0;          /* 0 = licznik, 1 = tryb sportowy */
+static int    g_seq   = 0;          /* licznik probek GPS (do interpolacji) */
+static double g_acc_t[ACC_N];       /* czasy [s] do kolejnych celow; <0 = brak */
+static int    g_run   = 0;          /* 1 = trwa pomiar przyspieszenia */
+static long   g_launch_ms = 0;      /* moment startu biegu (ms) */
 
 /* ---------------- Kolory (RGB) ---------------- */
 static Uint32 C_BG, C_DIAL, C_RING, C_TICK, C_TICKMAJ, C_TEXT, C_DIM,
@@ -198,8 +210,31 @@ static void draw_needle(double v){
     fill_circle(CX,CY,4,C_NEEDLE);
 }
 
-static void render(void){
-    SDL_FillRect(scr, NULL, C_BG);
+/* aktualizacja pomiaru przyspieszenia miedzy dwiema probkami GPS (interpolacja) */
+static void accel_update(double v0, long t0, double v1, long t1){
+    int i;
+    if(!g_sport) return;
+    if(t1 <= t0) return;
+    if(v1 < STOP_KMH) g_run = 0;                  /* pojazd stoi -> gotowy do nowego biegu */
+    if(!g_run && v0 < LAUNCH_KMH && v1 >= LAUNCH_KMH){
+        double f = (LAUNCH_KMH - v0)/(v1 - v0);    /* ruszenie: start pomiaru */
+        g_launch_ms = t0 + (long)(f*(t1 - t0));
+        for(i=0;i<ACC_N;i++) g_acc_t[i] = -1.0;
+        g_run = 1;
+    }
+    if(g_run){
+        for(i=0;i<ACC_N;i++){
+            double tgt = (double)ACC_TGT[i];
+            if(g_acc_t[i] < 0 && v0 < tgt && v1 >= tgt){
+                double f = (tgt - v0)/(v1 - v0);
+                long tc = t0 + (long)(f*(t1 - t0));
+                g_acc_t[i] = (tc - g_launch_ms)/1000.0;
+            }
+        }
+    }
+}
+
+static void render_speedo(void){
     if(SDL_MUSTLOCK(scr)) SDL_LockSurface(scr);
     draw_dial();
     draw_needle(g_fix ? g_speed : 0.0);
@@ -217,15 +252,46 @@ static void render(void){
     sprintf(t1, "TRIP  %.1f km", g_trip);
     sprintf(t2, "TOTAL %.0f km", g_total);
     blit_text(font_mid, t1, 8, SCR_H-26, C_TRIP, 0);
-    SDL_Surface *tmp = NULL;
-    /* TOTAL wyrownany do prawej: policz szerokosc */
     {
         SDL_Color col; col.r=(C_TOTAL>>16)&0xff; col.g=(C_TOTAL>>8)&0xff; col.b=C_TOTAL&0xff; col.unused=0;
-        tmp = TTF_RenderUTF8_Blended(font_mid, t2, col);
+        SDL_Surface *tmp = TTF_RenderUTF8_Blended(font_mid, t2, col);
         if(tmp){ SDL_Rect d; d.x=SCR_W-8-tmp->w; d.y=SCR_H-26; SDL_BlitSurface(tmp,NULL,scr,&d); SDL_FreeSurface(tmp); }
     }
-    if(!g_fix) blit_text(font_sml, "czekam na GPS...", CX, 6, C_WARN, 1);
+    /* podpowiedzi rogow */
+    blit_text(font_sml, "SPORT", 6, 4, C_DIM, 0);
+    blit_text(font_sml, "MENU", SCR_W-42, 4, C_DIM, 0);
+    if(!g_fix) blit_text(font_sml, "czekam na GPS...", CX, CY-RADIUS-4, C_WARN, 1);
+}
 
+static void render_sport(void){
+    int i;
+    blit_text(font_sml, "LICZNIK", 6, 4, C_DIM, 0);
+    blit_text(font_sml, "MENU", SCR_W-42, 4, C_DIM, 0);
+    blit_text(font_mid, "PRZYSPIESZENIE 0-200", CX, 26, C_TEXT, 1);
+
+    char b[24];
+    if(g_fix) sprintf(b, "%d km/h", (int)(g_speed+0.5)); else strcpy(b, "-- km/h");
+    blit_text(font_sml, b, CX, 46, C_DIM, 1);
+    blit_text(font_sml, g_run ? "POMIAR..." : "GOTOWY", CX, 60, g_run ? C_TRIP : C_WARN, 1);
+
+    for(i=0;i<ACC_N;i++){
+        int lx  = (i<5)? 16  : 252;
+        int vx  = (i<5)? 118 : 354;
+        int row = (i<5)? i : i-5;
+        int y   = 78 + row*38;
+        char lab[16], val[16];
+        sprintf(lab, "0-%d", ACC_TGT[i]);
+        blit_text(font_mid, lab, lx, y, C_DIM, 0);
+        if(g_acc_t[i] >= 0){ sprintf(val, "%.1f s", g_acc_t[i]); blit_text(font_mid, val, vx, y, C_TEXT, 0); }
+        else                blit_text(font_mid, "--", vx, y, C_DIM, 0);
+    }
+    blit_text(font_sml, "RESET", 6, SCR_H-18, C_DIM, 0);
+}
+
+static void render(void){
+    SDL_FillRect(scr, NULL, C_BG);
+    if(g_sport) render_sport();
+    else        render_speedo();
     SDL_Flip(scr);
 }
 
@@ -248,12 +314,14 @@ static void nmea_line(char *s){
         g_fix = valid;
         if(valid && kn>=0) g_speed = kn*1.852;
         else if(!valid) g_speed = 0;
+        g_seq++;
     } else if(strncmp(s, "$GPVTG",6)==0 || strncmp(s,"$GNVTG",6)==0){
         /* ...,track,T,,M,spd_kn,N,spd_km,K,mode */
         char *tok, *save=NULL; int i=0;
         for(tok=strtok_r(s, ",", &save); tok; tok=strtok_r(NULL, ",", &save), i++){
             if(i==7 && *tok){ double km=atof(tok); if(g_fix) g_speed=km; }
         }
+        g_seq++;
     }
 }
 
@@ -293,7 +361,8 @@ int main(int argc, char **argv){
     (void)argc;(void)argv;
     if(SDL_Init(SDL_INIT_VIDEO) < 0){ fprintf(stderr,"SDL_Init: %s\n",SDL_GetError()); return 1; }
     SDL_ShowCursor(SDL_DISABLE);
-    scr = SDL_SetVideoMode(SCR_W, SCR_H, SCR_BPP, SDL_SWSURFACE);
+    scr = SDL_SetVideoMode(SCR_W, SCR_H, SCR_BPP, SDL_SWSURFACE | SDL_FULLSCREEN);
+    if(!scr) scr = SDL_SetVideoMode(SCR_W, SCR_H, SCR_BPP, SDL_SWSURFACE);  /* fallback */
     if(!scr){ fprintf(stderr,"SetVideoMode: %s\n",SDL_GetError()); SDL_Quit(); return 1; }
     if(TTF_Init() < 0){ fprintf(stderr,"TTF_Init: %s\n",TTF_GetError()); }
 
@@ -309,6 +378,7 @@ int main(int argc, char **argv){
 
     g_trip  = load_d(TRIP_FILE);
     g_total = load_d(TOTAL_FILE);
+    { int i; for(i=0;i<ACC_N;i++) g_acc_t[i] = -1.0; }
 
     gps_open();
     long last = now_ms();
@@ -320,22 +390,38 @@ int main(int argc, char **argv){
         while(SDL_PollEvent(&ev)){
             if(ev.type == SDL_QUIT) running=0;
             else if(ev.type == SDL_MOUSEBUTTONDOWN){
-                /* dotkniecie dolnej-lewej cwiartki = reset TRIP */
-                if(ev.button.y > SCR_H/2 && ev.button.x < SCR_W/2){
-                    g_trip = 0.0; save_d(TRIP_FILE, g_trip);
-                }
-                /* dotkniecie prawego-gornego rogu = wyjscie (powrot do menu) */
-                else if(ev.button.y < SCR_H/4 && ev.button.x > SCR_W*3/4){
+                int bx=ev.button.x, by=ev.button.y;
+                if(by < SCR_H/4 && bx > SCR_W*3/4){          /* prawy-gorny rog: wyjscie do menu */
                     running = 0;
+                } else if(by < SCR_H/4 && bx < SCR_W/4){     /* lewy-gorny rog: przelacz tryb */
+                    g_sport = !g_sport;
+                } else if(by > SCR_H*3/4 && bx < SCR_W/4){   /* lewy-dolny rog: reset */
+                    if(g_sport){ int i; for(i=0;i<ACC_N;i++) g_acc_t[i]=-1.0; g_run=0; }
+                    else { g_trip = 0.0; save_d(TRIP_FILE, g_trip); }
                 }
             } else if(ev.type == SDL_KEYDOWN){
-                if(ev.key.keysym.sym==SDLK_ESCAPE || ev.key.keysym.sym==SDLK_q) running=0;
+                int k = ev.key.keysym.sym;
+                if(k==SDLK_ESCAPE || k==SDLK_q) running=0;
+                else if(k==SDLK_s) g_sport = !g_sport;
             }
         }
 
         gps_read();
 
         long t = now_ms();
+
+        /* nowa probka GPS? -> pomiar przyspieszenia z interpolacja miedzy probkami */
+        {
+            static double a_prev_v = 0.0; static long a_prev_t = 0;
+            static int a_last_seq = -1, a_init = 0;
+            double cur_v = g_fix ? g_speed : 0.0;
+            if(!a_init){ a_prev_v=cur_v; a_prev_t=t; a_last_seq=g_seq; a_init=1; }
+            if(g_seq != a_last_seq){
+                accel_update(a_prev_v, a_prev_t, cur_v, t);
+                a_prev_v = cur_v; a_prev_t = t; a_last_seq = g_seq;
+            }
+        }
+
         double dt_h = (t - last)/3600000.0;   /* godziny */
         last = t;
         if(g_fix && g_speed > MOVE_KMH && dt_h > 0 && dt_h < 0.01){

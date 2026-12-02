@@ -31,10 +31,20 @@ Skopiuj z Release do `/mnt/sdcard/opentom/` na TomTomie:
 Uruchomienie testowe z menu (albo ustaw jako HOME, podmieniając uruchamianie w `opentom/start.sh`).
 Program działa jako klient nano-X (jak Navit), na pełnym ekranie.
 
-## Sterowanie
-- **Reset TRIP** – dotknij lewego-dolnego rogu ekranu.
-- **Wyjście** (powrót do menu) – dotknij prawego-górnego rogu ekranu.
+## Sterowanie (dotyk, rogi ekranu)
+- **Lewy-górny róg** – przełącz tryb: licznik ⇄ sport.
+- **Prawy-górny róg** – wyjście (powrót do menu).
+- **Lewy-dolny róg** – reset: w liczniku kasuje TRIP, w trybie sport kasuje bieżący pomiar.
 - Prędkość pojawia się po złapaniu fiksu GPS (na zewnątrz / w aucie).
+
+## Tryb sportowy (przyspieszenie)
+Domyślnie uruchamia się zwykły licznik (prędkość + TRIP + TOTAL). Przełącznik
+(lewy-górny róg) włącza pomiar czasów przyspieszenia: **0–30 km/h**, a dalej co
+20 km/h aż do **200 km/h** (0–50, 0–70, …, 0–190, 0–200). Pomiar startuje sam, gdy
+ruszasz z miejsca, i zeruje się po zatrzymaniu (albo ręcznie lewym-dolnym rogiem).
+
+Uwaga: demon GPS podaje próbkę co ok. 2 s, więc czasy liczone są z **interpolacją**
+między próbkami — są przybliżone (dokładność rzędu ułamka sekundy do ~1 s).
 
 ## Autostart
 Licznik można uruchamiać automatycznie po starcie urządzenia – `opentom/start.sh`
