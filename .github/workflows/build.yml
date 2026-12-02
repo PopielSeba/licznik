@@ -14,17 +14,28 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Instalacja bibliotek 32-bit (toolchain TomToma jest x86 32-bit)
+      - name: Build (apt + cross-build, log do summary)
         run: |
-          set -e
-          sudo dpkg --add-architecture i386
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-            wget tar gzip file ca-certificates \
-            libc6:i386 lib32z1 lib32stdc++6
-
-      - name: Cross-build
-        run: bash build.sh "$PWD/_build"
+          {
+            echo "### apt: dodaj i386 + biblioteki 32-bit"
+            sudo dpkg --add-architecture i386
+            sudo apt-get update
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+              wget tar gzip file ca-certificates \
+              libc6:i386 lib32z1 lib32stdc++6
+            echo "### build.sh"
+            bash build.sh "$PWD/_build"
+          } > /tmp/all.log 2>&1
+          rc=$?
+          {
+            echo "## Build log (rc=$rc)"
+            echo '```'
+            tail -n 220 /tmp/all.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "---- ostatnie linie logu ----"
+          tail -n 60 /tmp/all.log
+          exit $rc
 
       - name: Upload artifact
         if: always()

@@ -21,6 +21,18 @@ CC="$CROSS/bin/arm-linux-gcc"
 [ -x "$CC" ] || CC="$(find "$CROSS" -name 'arm-linux-gcc' -type f 2>/dev/null | head -1)"
 STRIP="$CROSS/bin/arm-linux-strip"
 READELF="$CROSS/bin/arm-linux-readelf"
+
+echo "== DIAG: host =="
+uname -a || true
+echo "== DIAG: zawartosc $CROSS/bin =="
+ls -la "$CROSS/bin" 2>&1 | head -20 || true
+echo "== DIAG: file(CC) = $CC =="
+file "$CC" 2>&1 || true
+echo "== DIAG: ldd(CC) =="
+ldd "$CC" 2>&1 || true
+echo "== DIAG: proba uruchomienia CC --version =="
+"$CC" --version 2>&1 | head -3 || echo "  (CC nie uruchomil sie, rc=$?)"
+
 echo "== kompilator: $CC =="
 "$CC" -v 2>&1 | head -2 || true
 
