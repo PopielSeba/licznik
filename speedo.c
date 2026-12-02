@@ -51,6 +51,39 @@
 static const int ACC_TGT[] = {30,50,70,90,110,130,150,170,190,200};
 #define ACC_N ((int)(sizeof(ACC_TGT)/sizeof(ACC_TGT[0])))
 
+#define LANG_FILE  DATADIR "/speedo_lang"
+#define BG_FILE    DATADIR "/speedo_bg"
+#define DISP_FILE  DATADIR "/speedo_disp"
+
+/* ---- Jezyki / lokalizacja (ASCII, bez ogonkow - pewne dla starego gcc) ---- */
+enum { S_TRIP,S_TOTAL,S_WAIT,S_ACC,S_READY,S_MEAS,S_SET,S_DISP,S_BG,S_LANG,S_ANALOG,S_DIGITAL,S_N };
+#define NLANG 10
+static const char *LANGNAME[NLANG] = {"PL","EN","DE","ES","FR","CZ","SK","HU","HR","IT"};
+static const char *STR[NLANG][S_N] = {
+ {"TRASA","RAZEM","czekam na GPS...","PRZYSPIESZENIE 0-200","GOTOWY","POMIAR...","USTAWIENIA","EKRAN","TLO","JEZYK","Analog","Cyfrowy"},
+ {"TRIP","TOTAL","waiting for GPS...","ACCELERATION 0-200","READY","MEASURING...","SETTINGS","DISPLAY","BACKGROUND","LANGUAGE","Analog","Digital"},
+ {"TRIP","GESAMT","warte auf GPS...","BESCHLEUNIGUNG 0-200","BEREIT","MESSUNG...","EINSTELLUNGEN","ANZEIGE","HINTERGRUND","SPRACHE","Analog","Digital"},
+ {"VIAJE","TOTAL","esperando GPS...","ACELERACION 0-200","LISTO","MIDIENDO...","AJUSTES","PANTALLA","FONDO","IDIOMA","Analogico","Digital"},
+ {"TRAJET","TOTAL","attente GPS...","ACCELERATION 0-200","PRET","MESURE...","REGLAGES","AFFICHAGE","FOND","LANGUE","Analogique","Numerique"},
+ {"TRASA","CELKEM","cekam na GPS...","ZRYCHLENI 0-200","PRIPRAVEN","MERENI...","NASTAVENI","ZOBRAZENI","POZADI","JAZYK","Analog","Digitalni"},
+ {"TRASA","CELKOM","cakam na GPS...","ZRYCHLENIE 0-200","PRIPRAVENY","MERANIE...","NASTAVENIA","ZOBRAZENIE","POZADIE","JAZYK","Analog","Digitalny"},
+ {"UT","OSSZ","GPS-re varok...","GYORSULAS 0-200","KESZ","MERES...","BEALLITASOK","KIJELZO","HATTER","NYELV","Analog","Digitalis"},
+ {"PUT","UKUPNO","cekam GPS...","UBRZANJE 0-200","SPREMAN","MJERENJE...","POSTAVKE","PRIKAZ","POZADINA","JEZIK","Analogni","Digitalni"},
+ {"VIAGGIO","TOTALE","attesa GPS...","ACCELERAZIONE 0-200","PRONTO","MISURA...","IMPOSTAZIONI","DISPLAY","SFONDO","LINGUA","Analogico","Digitale"},
+};
+#define T(id) (STR[g_lang][id])
+
+/* ---- Tla: 0=AUTO (wg predkosci), 1..NBG-1 stale; stonowane ciemne ---- */
+/* kazdy wiersz: {bg_r,bg_g,bg_b, dial_r,dial_g,dial_b} */
+#define NBG 5
+static const int BG_PRESET[NBG][6] = {
+ {0,0,0, 0,0,0},          /* 0 AUTO (placeholder, liczone z predkosci) */
+ {16,20,24, 10,13,16},    /* 1 Grafit */
+ {0,0,0, 8,8,10},         /* 2 Czarny */
+ {10,16,40, 8,12,30},     /* 3 Granat */
+ {10,26,18, 8,20,14},     /* 4 Zielen */
+};
+
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
@@ -71,6 +104,11 @@ static int    g_seq   = 0;          /* licznik probek GPS (do interpolacji) */
 static double g_acc_t[ACC_N];       /* czasy [s] do kolejnych celow; <0 = brak */
 static int    g_run   = 0;          /* 1 = trwa pomiar przyspieszenia */
 static long   g_launch_ms = 0;      /* moment startu biegu (ms) */
+
+static int    g_menu    = 0;        /* 1 = ekran ustawien */
+static int    g_lang    = 0;        /* indeks jezyka (0=PL) */
+static int    g_bg      = 0;        /* 0=AUTO, 1..NBG-1 = stale tlo */
+static int    g_digital = 0;        /* 0=analog, 1=cyfrowy */
 
 /* ---------------- Kolory (RGB) ---------------- */
 static Uint32 C_BG, C_DIAL, C_RING, C_TICK, C_TICKMAJ, C_TEXT, C_DIM,
@@ -234,45 +272,68 @@ static void accel_update(double v0, long t0, double v1, long t1){
     }
 }
 
-static void render_speedo(void){
-    if(SDL_MUSTLOCK(scr)) SDL_LockSurface(scr);
-    draw_dial();
-    draw_needle(g_fix ? g_speed : 0.0);
-    if(SDL_MUSTLOCK(scr)) SDL_UnlockSurface(scr);
+/* ---- Tlo zalezne od trybu/predkosci (AUTO) lub stale ---- */
+static void apply_bg(void){
+    int r,g,b, dr,dg,db;
+    if(g_bg==0){ /* AUTO: stonowane zielen -> pomarancz -> czerwien */
+        double v = g_fix ? g_speed : 0.0;
+        if(v <= 40){ r=18;g=34;b=24; dr=12;dg=26;db=18; }
+        else if(v <= 80){ r=44;g=32;b=14; dr=34;dg=24;db=10; }
+        else { r=46;g=18;b=18; dr=34;dg=12;db=12; }
+    } else {
+        const int *p = BG_PRESET[g_bg];
+        r=p[0];g=p[1];b=p[2]; dr=p[3];dg=p[4];db=p[5];
+    }
+    C_BG = rgb(r,g,b); C_DIAL = rgb(dr,dg,db);
+}
 
-    /* duze cyfry predkosci (ponizej srodka, by nie kolidowac z piasta) */
-    char buf[16];
-    if(g_fix) sprintf(buf, "%d", (int)(g_speed+0.5));
-    else      strcpy(buf, "--");
-    blit_text(font_big, buf, CX, CY+58, C_TEXT, 1);
-    blit_text(font_sml, "km/h", CX, CY+92, C_DIM, 1);
-
-    /* liczniki */
-    char t1[48], t2[48];
-    sprintf(t1, "TRIP  %.1f km", g_trip);
-    sprintf(t2, "TOTAL %.0f km", g_total);
+/* liczniki TRIP/TOTAL (lokalizowane) */
+static void counters(void){
+    char t1[64], t2[64];
+    sprintf(t1, "%s  %.1f km", T(S_TRIP), g_trip);
+    sprintf(t2, "%s %.0f km", T(S_TOTAL), g_total);
     blit_text(font_mid, t1, 8, SCR_H-26, C_TRIP, 0);
     {
         SDL_Color col; col.r=(C_TOTAL>>16)&0xff; col.g=(C_TOTAL>>8)&0xff; col.b=C_TOTAL&0xff; col.unused=0;
         SDL_Surface *tmp = TTF_RenderUTF8_Blended(font_mid, t2, col);
         if(tmp){ SDL_Rect d; d.x=SCR_W-8-tmp->w; d.y=SCR_H-26; SDL_BlitSurface(tmp,NULL,scr,&d); SDL_FreeSurface(tmp); }
     }
-    /* podpowiedzi rogow */
+}
+
+static void render_speedo(void){
+    char buf[16];
+    if(g_fix) sprintf(buf, "%d", (int)(g_speed+0.5));
+    else      strcpy(buf, "--");
+
+    if(!g_digital){
+        if(SDL_MUSTLOCK(scr)) SDL_LockSurface(scr);
+        draw_dial();
+        draw_needle(g_fix ? g_speed : 0.0);
+        if(SDL_MUSTLOCK(scr)) SDL_UnlockSurface(scr);
+        blit_text(font_big, buf, CX, CY+58, C_TEXT, 1);
+        blit_text(font_sml, "km/h", CX, CY+92, C_DIM, 1);
+    } else {
+        /* cyfrowy: wielka liczba na srodku */
+        blit_text(font_big, buf, CX, CY+8, C_TEXT, 1);
+        blit_text(font_mid, "km/h", CX, CY+70, C_DIM, 1);
+    }
+
+    counters();
     blit_text(font_sml, "SPORT", 6, 4, C_DIM, 0);
     blit_text(font_sml, "MENU", SCR_W-42, 4, C_DIM, 0);
-    if(!g_fix) blit_text(font_sml, "czekam na GPS...", CX, CY-RADIUS-4, C_WARN, 1);
+    if(!g_fix) blit_text(font_sml, T(S_WAIT), CX, CY-RADIUS-4, C_WARN, 1);
 }
 
 static void render_sport(void){
     int i;
-    blit_text(font_sml, "LICZNIK", 6, 4, C_DIM, 0);
+    blit_text(font_sml, "SPORT", 6, 4, C_DIM, 0);
     blit_text(font_sml, "MENU", SCR_W-42, 4, C_DIM, 0);
-    blit_text(font_mid, "PRZYSPIESZENIE 0-200", CX, 26, C_TEXT, 1);
+    blit_text(font_mid, T(S_ACC), CX, 26, C_TEXT, 1);
 
     char b[24];
     if(g_fix) sprintf(b, "%d km/h", (int)(g_speed+0.5)); else strcpy(b, "-- km/h");
     blit_text(font_sml, b, CX, 46, C_DIM, 1);
-    blit_text(font_sml, g_run ? "POMIAR..." : "GOTOWY", CX, 60, g_run ? C_TRIP : C_WARN, 1);
+    blit_text(font_sml, g_run ? T(S_MEAS) : T(S_READY), CX, 60, g_run ? C_TRIP : C_WARN, 1);
 
     for(i=0;i<ACC_N;i++){
         int lx  = (i<5)? 16  : 252;
@@ -288,10 +349,81 @@ static void render_sport(void){
     blit_text(font_sml, "RESET", 6, SCR_H-18, C_DIM, 0);
 }
 
+/* ---- Ekran ustawien (layout musi zgadzac sie z hit-testem w main) ---- */
+#define DSP_Y     34
+#define DSP_H     28
+#define DSP_AX    140
+#define DSP_DX    300
+#define DSP_BW    150
+#define BG_Y      72
+#define BG_H      28
+#define BG_AUTOX  140
+#define BG_AUTOW  80
+#define BG_SW0    240
+#define BG_SWW    34
+#define BG_SWDX   44
+#define LNG_X0    20
+#define LNG_Y0    128
+#define LNG_W     80
+#define LNG_H     30
+#define LNG_DX    90
+#define LNG_DY    36
+#define OK_X      190
+#define OK_Y      232
+#define OK_W      100
+#define OK_H      30
+
+static void fillrect(int x,int y,int w,int h,Uint32 c){ SDL_Rect r; r.x=x;r.y=y;r.w=w;r.h=h; SDL_FillRect(scr,&r,c); }
+static void sel_frame(int x,int y,int w,int h){
+    fillrect(x,y,w,2,C_TRIP); fillrect(x,y+h-2,w,2,C_TRIP);
+    fillrect(x,y,2,h,C_TRIP);  fillrect(x+w-2,y,2,h,C_TRIP);
+}
+static void btn(int x,int y,int w,int h,int sel,const char*label,TTF_Font*f){
+    fillrect(x,y,w,h, sel? C_RING : C_DIAL);
+    if(sel) sel_frame(x,y,w,h);
+    if(label) blit_text(f, label, x+w/2, y+h/2, C_TEXT, 1);
+}
+
+static void render_menu(void){
+    int i;
+    blit_text(font_mid, T(S_SET), CX, 12, C_TEXT, 1);
+
+    /* EKRAN: Analog / Cyfrowy */
+    blit_text(font_sml, T(S_DISP), 12, DSP_Y+6, C_DIM, 0);
+    btn(DSP_AX, DSP_Y, DSP_BW, DSP_H, g_digital==0, T(S_ANALOG),  font_sml);
+    btn(DSP_DX, DSP_Y, DSP_BW, DSP_H, g_digital==1, T(S_DIGITAL), font_sml);
+
+    /* TLO: AUTO + stonowane swatche */
+    blit_text(font_sml, T(S_BG), 12, BG_Y+6, C_DIM, 0);
+    btn(BG_AUTOX, BG_Y, BG_AUTOW, BG_H, g_bg==0, "AUTO", font_mid);
+    for(i=1;i<NBG;i++){
+        int sx = BG_SW0 + (i-1)*BG_SWDX;
+        fillrect(sx, BG_Y, BG_SWW, BG_H, rgb(BG_PRESET[i][0],BG_PRESET[i][1],BG_PRESET[i][2]));
+        if(g_bg==i) sel_frame(sx, BG_Y, BG_SWW, BG_H);
+        else { fillrect(sx,BG_Y,BG_SWW,1,C_RING); fillrect(sx,BG_Y+BG_H-1,BG_SWW,1,C_RING); }
+    }
+
+    /* JEZYK: 2 x 5 */
+    blit_text(font_sml, T(S_LANG), 12, 112, C_DIM, 0);
+    for(i=0;i<NLANG;i++){
+        int col=i%5, row=i/5;
+        btn(LNG_X0+col*LNG_DX, LNG_Y0+row*LNG_DY, LNG_W, LNG_H, g_lang==i, LANGNAME[i], font_mid);
+    }
+
+    btn(OK_X, OK_Y, OK_W, OK_H, 0, "OK", font_mid);
+}
+
 static void render(void){
-    SDL_FillRect(scr, NULL, C_BG);
-    if(g_sport) render_sport();
-    else        render_speedo();
+    if(g_menu){
+        C_BG = rgb(14,16,20);          /* ustawienia: stale ciemne tlo */
+        SDL_FillRect(scr, NULL, C_BG);
+        render_menu();
+    } else {
+        apply_bg();
+        SDL_FillRect(scr, NULL, C_BG);
+        if(g_sport) render_sport();
+        else        render_speedo();
+    }
     SDL_Flip(scr);
 }
 
@@ -379,6 +511,9 @@ int main(int argc, char **argv){
     g_trip  = load_d(TRIP_FILE);
     g_total = load_d(TOTAL_FILE);
     { int i; for(i=0;i<ACC_N;i++) g_acc_t[i] = -1.0; }
+    g_lang    = (int)load_d(LANG_FILE); if(g_lang<0 || g_lang>=NLANG) g_lang=0;
+    g_bg      = (int)load_d(BG_FILE);   if(g_bg<0   || g_bg>=NBG)   g_bg=0;
+    g_digital = (int)load_d(DISP_FILE); if(g_digital!=1) g_digital=0;
 
     gps_open();
     long last = now_ms();
@@ -388,21 +523,41 @@ int main(int argc, char **argv){
     while(running){
         SDL_Event ev;
         while(SDL_PollEvent(&ev)){
-            if(ev.type == SDL_QUIT) running=0;
-            else if(ev.type == SDL_MOUSEBUTTONDOWN){
+            /* brak wyjscia - to tylko licznik; MENU otwiera ustawienia */
+            if(ev.type == SDL_MOUSEBUTTONDOWN){
                 int bx=ev.button.x, by=ev.button.y;
-                if(by < SCR_H/4 && bx > SCR_W*3/4){          /* prawy-gorny rog: wyjscie do menu */
-                    running = 0;
-                } else if(by < SCR_H/4 && bx < SCR_W/4){     /* lewy-gorny rog: przelacz tryb */
-                    g_sport = !g_sport;
-                } else if(by > SCR_H*3/4 && bx < SCR_W/4){   /* lewy-dolny rog: reset */
-                    if(g_sport){ int i; for(i=0;i<ACC_N;i++) g_acc_t[i]=-1.0; g_run=0; }
-                    else { g_trip = 0.0; save_d(TRIP_FILE, g_trip); }
+                if(g_menu){
+                    if(by>=DSP_Y && by<=DSP_Y+DSP_H && bx>=DSP_AX && bx<=DSP_AX+DSP_BW){ g_digital=0; save_d(DISP_FILE,0); }
+                    else if(by>=DSP_Y && by<=DSP_Y+DSP_H && bx>=DSP_DX && bx<=DSP_DX+DSP_BW){ g_digital=1; save_d(DISP_FILE,1); }
+                    else if(by>=BG_Y && by<=BG_Y+BG_H && bx>=BG_AUTOX && bx<=BG_AUTOX+BG_AUTOW){ g_bg=0; save_d(BG_FILE,0); }
+                    else if(by>=BG_Y && by<=BG_Y+BG_H && bx>=BG_SW0 && bx<BG_SW0+4*BG_SWDX){
+                        int j=(bx-BG_SW0)/BG_SWDX; if(j>=0&&j<4){ g_bg=j+1; save_d(BG_FILE,g_bg); }
+                    } else {
+                        int hit=0, i;
+                        for(i=0;i<NLANG && !hit;i++){
+                            int col=i%5, row=i/5, x=LNG_X0+col*LNG_DX, y=LNG_Y0+row*LNG_DY;
+                            if(bx>=x && bx<=x+LNG_W && by>=y && by<=y+LNG_H){ g_lang=i; save_d(LANG_FILE,i); hit=1; }
+                        }
+                        if(!hit){
+                            if(by>=OK_Y && by<=OK_Y+OK_H && bx>=OK_X && bx<=OK_X+OK_W) g_menu=0;   /* OK */
+                            else if(by < SCR_H/4 && bx > SCR_W*3/4) g_menu=0;                        /* prawy-gorny = zamknij */
+                        }
+                    }
+                } else {
+                    if(by < SCR_H/4 && bx > SCR_W*3/4){          /* prawy-gorny rog: ustawienia */
+                        g_menu = 1;
+                    } else if(by < SCR_H/4 && bx < SCR_W/4){     /* lewy-gorny rog: przelacz tryb */
+                        g_sport = !g_sport;
+                    } else if(by > SCR_H*3/4 && bx < SCR_W/4){   /* lewy-dolny rog: reset */
+                        if(g_sport){ int i; for(i=0;i<ACC_N;i++) g_acc_t[i]=-1.0; g_run=0; }
+                        else { g_trip = 0.0; save_d(TRIP_FILE, g_trip); }
+                    }
                 }
             } else if(ev.type == SDL_KEYDOWN){
                 int k = ev.key.keysym.sym;
-                if(k==SDLK_ESCAPE || k==SDLK_q) running=0;
-                else if(k==SDLK_s) g_sport = !g_sport;
+                if(k==SDLK_s) g_sport = !g_sport;
+                else if(k==SDLK_m) g_menu = !g_menu;
+                else if(k==SDLK_d) g_digital = !g_digital;
             }
         }
 

@@ -33,9 +33,17 @@ Program działa jako klient nano-X (jak Navit), na pełnym ekranie.
 
 ## Sterowanie (dotyk, rogi ekranu)
 - **Lewy-górny róg** – przełącz tryb: licznik ⇄ sport.
-- **Prawy-górny róg** – wyjście (powrót do menu).
+- **Prawy-górny róg** – otwiera **Ustawienia** (aplikacja się nie zamyka – to tylko licznik).
 - **Lewy-dolny róg** – reset: w liczniku kasuje TRIP, w trybie sport kasuje bieżący pomiar.
 - Prędkość pojawia się po złapaniu fiksu GPS (na zewnątrz / w aucie).
+
+## Ustawienia
+Prawy-górny róg otwiera ekran ustawień (dotyk wybiera, **OK** lub prawy-górny róg zamyka).
+Wszystkie wybory zapisują się na urządzeniu (`speedo_disp`, `speedo_bg`, `speedo_lang`).
+- **Ekran** – *Analog* (tarcza ze wskazówką, domyślnie) albo *Cyfrowy* (duża liczba).
+- **Tło** – *AUTO* (domyślnie) zmienia kolor wg prędkości – stonowana **zieleń do 40 km/h**,
+  **pomarańcz do 80 km/h**, **czerwień powyżej** – albo jeden ze stałych kolorów (Grafit/Czarny/Granat/Zieleń).
+- **Język** – PL, EN, DE, ES, FR, CZ, SK, HU, HR, IT.
 
 ## Tryb sportowy (przyspieszenie)
 Domyślnie uruchamia się zwykły licznik (prędkość + TRIP + TOTAL). Przełącznik
